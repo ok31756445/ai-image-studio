@@ -43,7 +43,16 @@ Streamlit Cloud 會依根目錄的 `packages.txt` 安裝 MediaPipe／OpenCV 所�
 
 舊版 JavaScript／Canvas 的裁切、尺寸拖曳、幾何變換、濾鏡、復原／重做與匿名化功能仍保留在原始碼及 GitHub Pages，但不列為目前 Python 主版本的核心驗收功能。
 
-## 離線啟動
+## Python 工作區的轉換工具
+
+先從左側上傳影像，再用頁面上方「工作區」選擇工具：
+
+- **8 × 8 DCT／IDCT**：按「轉灰階並執行 DCT」，可查看灰階圖與對數幅值頻譜。再按「用 DCT 係數執行 IDCT」，以同一工作階段的係數重建原尺寸灰階影像並下載 PNG。非 8 倍數尺寸會延伸邊緣後再裁回。
+- **像素打散／還原**：設定矩陣參數 k 與輪數 r，打散後可直接還原，也可下載打散 PNG，重新上傳並以相同 k、r 還原。方形使用參考矩陣 `[[1, 1], [k, k+1]]`，以邊長取模；長方形分別沿兩軸取模。請使用 PNG 保留精確像素。
+
+兩個轉換工具各有 800 萬像素的處理上限，DCT 以補齊區塊後的大小計算。演算法分別在 `python_image_studio/dct.py` 與 `python_image_studio/permutation.py`，介面各自在 `python_image_studio/tools/`，由工作區選單註冊。
+
+## JavaScript 版離線啟動
 
 在 Windows 上雙擊 `start-offline.cmd`。它會啟動只綁定於 `127.0.0.1:4173` 的本機伺服器，並自動開啟瀏覽器。使用完畢回到命令視窗按 `Ctrl+C` 即可停止。
 
@@ -97,7 +106,7 @@ python -m py_compile streamlit_app.py python_image_studio\core.py python_image_s
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-JavaScript 與 Python 自動化測試涵蓋 BT.601 YUV、RGB 通道、RGB/YUV 參數調整、完整像素直方圖、MSE／PSNR 公式、零和卷積核與自訂除數。目前 Python 測試共 18 項。完整 AI 協作紀錄見 `docs/AI_AUDIT_TRAIL.md`。
+JavaScript 與 Python 自動化測試涵蓋色彩通道與調整、完整像素直方圖、MSE／PSNR、卷積核防呆、8 × 8 DCT 重建與像素打散還原。完整 AI 協作紀錄見 `docs/AI_AUDIT_TRAIL.md`。
 
 ## 測試邊界
 

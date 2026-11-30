@@ -28,10 +28,15 @@ from .core import (
     validate_kernel,
 )
 from .face import annotate_faces, detect_faces
+from .tools import frequency, scramble
 
 
 ROOT = Path(__file__).resolve().parent.parent
 FACE_MODEL = ROOT / "vendor" / "mediapipe" / "models" / "blaze_face_short_range.tflite"
+SPECIALIZED_TOOLS = {
+    "8 × 8 DCT／IDCT": frequency.render,
+    "像素打散／還原": scramble.render,
+}
 
 COLOR_DEFAULTS = {
     "adjustment_space": "RGB",
@@ -253,7 +258,7 @@ def _load_image(uploaded_file) -> tuple[Image.Image, dict[str, str]]:
         raise ValueError("無法讀取影像；請使用 PNG、JPG/JPEG 或 BMP") from error
     if image.width * image.height > MAX_IMAGE_PIXELS:
         raise ValueError("影像超過 3,200 萬像素，請先縮小後再上傳")
-    return image.convert("RGB"), image_metadata(image, uploaded_file.name, len(raw))
+    return image, image_metadata(image, uploaded_file.name, len(raw))
 
 
 def _discard_derived_results() -> None:
@@ -263,6 +268,8 @@ def _discard_derived_results() -> None:
 
 def _clear_results() -> None:
     _discard_derived_results()
+    for key in (frequency.RESULT_KEY, frequency.RECONSTRUCTION_KEY, scramble.RESULT_KEY, scramble.RESTORED_KEY):
+        st.session_state.pop(key, None)
     st.session_state.stage_view = "原始影像"
 
 
@@ -462,6 +469,7 @@ def run_workbench() -> None:
     st.markdown(APP_CSS, unsafe_allow_html=True)
     _render_header()
 
+    tool = st.selectbox("工作區", ["影像工作台", *SPECIALIZED_TOOLS], key="active_workspace")
     with st.sidebar:
         _heading("來源影像")
         uploaded = st.file_uploader("拖放或選擇影像", type=["png", "jpg", "jpeg", "bmp"], help="PNG、JPG/JPEG、BMP · 最大 32 MP")
@@ -487,6 +495,14 @@ def run_workbench() -> None:
         _clear_results()
         _reset_color_values(st.session_state)
         st.session_state.channel_mode = "Original"
+    if tool in SPECIALIZED_TOOLS:
+        SPECIALIZED_TOOLS[tool](original_image)
+        return
+
+    _render_image_workbench(original_image.convert("RGB"), metadata, uploaded.name)
+
+
+def _render_image_workbench(original_image: Image.Image, metadata: dict[str, str], filename: str) -> None:
     st.session_state.setdefault("channel_mode", "Original")
     st.session_state.setdefault("stage_view", "原始影像")
     rgb = ensure_rgb(original_image)
@@ -537,7 +553,7 @@ def run_workbench() -> None:
     with center:
         st.markdown('<div class="stage-anchor"></div>', unsafe_allow_html=True)
         st.markdown(
-            f'<div class="stage-toolbar"><span class="file-summary"><strong>{escape(uploaded.name)}</strong><small>{escape(metadata["解析度"])} · {escape(metadata["檔案大小"])}</small></span><span class="stage-state">工作台檢視</span></div>',
+            f'<div class="stage-toolbar"><span class="file-summary"><strong>{escape(filename)}</strong><small>{escape(metadata["解析度"])} · {escape(metadata["檔案大小"])}</small></span><span class="stage-state">工作台檢視</span></div>',
             unsafe_allow_html=True,
         )
         available_views = ["原始影像"]
@@ -624,7 +640,7 @@ def run_workbench() -> None:
         st.download_button(
             "下載處理後影像",
             data=encode_image(export_image),
-            file_name=f"{Path(uploaded.name).stem}-{export_suffix}.png",
+            file_name=f"{Path(filename).stem}-{export_suffix}.png",
             mime="image/png",
             width="stretch",
         )
