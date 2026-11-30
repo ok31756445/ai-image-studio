@@ -7,6 +7,7 @@ from PIL import Image
 
 BLOCK_SIZE = 8
 MAX_DCT_PIXELS = 8_000_000
+MAX_QUANTIZATION_STEP = 255
 
 _positions = np.arange(BLOCK_SIZE, dtype=np.float64)
 _basis = 0.5 * np.cos(np.pi / 16 * _positions[:, None] * (2 * _positions + 1))
@@ -48,9 +49,19 @@ def forward_dct(image: Image.Image) -> DCTResult:
 
 
 def inverse_dct(result: DCTResult) -> np.ndarray:
-    """Reconstruct from full-precision coefficients and remove padding."""
+    """Reconstruct from the supplied coefficients and remove padding."""
     blocks = _basis.T @ result.coefficients @ _basis
     rows, columns, _, _ = blocks.shape
     height, width = result.grayscale.shape
     pixels = blocks.transpose(0, 2, 1, 3).reshape(rows * BLOCK_SIZE, columns * BLOCK_SIZE)
     return np.clip(np.rint(pixels[:height, :width] + 128), 0, 255).astype(np.uint8)
+
+
+def quantize_dct(result: DCTResult, step: int) -> DCTResult:
+    """Quantize with a uniform step, then return dequantized coefficients for IDCT."""
+    if not isinstance(step, int) or not 1 <= step <= MAX_QUANTIZATION_STEP:
+        raise ValueError(f"量化步長必須是 1 到 {MAX_QUANTIZATION_STEP} 的整數。")
+    coefficients = result.coefficients / step
+    np.rint(coefficients, out=coefficients)
+    coefficients *= step
+    return DCTResult(result.grayscale, coefficients)
