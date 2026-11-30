@@ -209,11 +209,17 @@ def apply_convolution(image: Image.Image | np.ndarray, kernel: KernelSpec) -> np
 
 
 def psnr(reference: Image.Image | np.ndarray, result: Image.Image | np.ndarray) -> tuple[float, float]:
-    left = ensure_rgb(reference).astype(np.float32)
-    right = ensure_rgb(result).astype(np.float32)
+    if isinstance(reference, np.ndarray) and isinstance(result, np.ndarray) and reference.ndim == result.ndim == 2:
+        left = np.asarray(reference, dtype=np.uint8)
+        right = np.asarray(result, dtype=np.uint8)
+    else:
+        left = ensure_rgb(reference)
+        right = ensure_rgb(result)
     if left.shape != right.shape:
         raise ValueError("PSNR 比較影像的尺寸必須相同")
-    mse = float(np.mean(np.square(left - right)))
+    difference = np.subtract(left, right, dtype=np.float32)
+    np.square(difference, out=difference)
+    mse = float(difference.mean())
     score = float("inf") if mse == 0 else float(10 * np.log10((255.0**2) / mse))
     return score, mse
 
