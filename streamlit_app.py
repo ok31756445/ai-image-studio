@@ -1,6 +1,6 @@
 """Streamlit entry point for AI Image Studio."""
 
-from python_image_studio.workbench import run_workbench
+from python_image_studio.darkroom import run_darkroom
 
 
-run_workbench()
+run_darkroom()
