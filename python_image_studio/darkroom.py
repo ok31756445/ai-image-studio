@@ -49,7 +49,7 @@ button:focus-visible, input:focus-visible { outline:2px solid #FFBE53; outline-o
 
 
 def clear_results():
-    for key in (*RESULT_KEYS, "lab_result", "lab_curve"):
+    for key in (*RESULT_KEYS, "lab_result", "lab_curve", "spiht_stream", "spiht_result"):
         st.session_state.pop(key, None)
 
 
@@ -347,8 +347,11 @@ def run_darkroom(*, preview=False, compression_lab=False):
         st.session_state[key] = st.session_state.get(key, 100)
 
     frequency_label = "壓縮實驗室" if compression_lab else "8×8 DCT／IDCT"
-    workbench, frequency, scramble = st.tabs(
-        ["影像工作台", frequency_label, "像素打散／還原"],
+    tab_names = ["影像工作台", frequency_label, "像素打散／還原"]
+    if compression_lab:
+        tab_names.extend(["影像串列", "比較與紀錄"])
+    workbench, frequency, scramble, *extra_tabs = st.tabs(
+        tab_names,
         key="stitch_preview_tabs", on_change="rerun",
     )
     if workbench.open:
@@ -384,3 +387,13 @@ def run_darkroom(*, preview=False, compression_lab=False):
     if scramble.open:
         with scramble:
             render_scramble(image)
+    if extra_tabs and extra_tabs[0].open:
+        from .tools.video_tools import render
+
+        with extra_tabs[0]:
+            render(source)
+    if extra_tabs and extra_tabs[1].open:
+        from .tools.lab_records import render
+
+        with extra_tabs[1]:
+            render(source)

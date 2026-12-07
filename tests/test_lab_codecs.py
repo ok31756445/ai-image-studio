@@ -4,7 +4,10 @@ import numpy as np
 from PIL import Image, features
 
 from python_image_studio.lab_spatial import fractal, jpeg2000, pcm, subsample, vector_quantize
-from python_image_studio.lab_wavelet import _embedded_coefficients, _haar, embedded_wavelet, subband
+from python_image_studio.lab_wavelet import (
+    _embedded_coefficients, _haar, embedded_wavelet, spiht_decode,
+    spiht_encode, subband, subband_previews,
+)
 
 
 class LabCodecTest(unittest.TestCase):
@@ -45,6 +48,16 @@ class LabCodecTest(unittest.TestCase):
                 _, decoded, details = embedded_wavelet(self.image, method, 0.25)
                 self.assertEqual(decoded.size, self.image.size)
                 self.assertEqual(details["位元流"], f"{int(self.pixels.size * 0.25)} bits")
+
+    def test_spiht_decodes_two_prefixes_from_one_stream(self):
+        gray, original, stream = spiht_encode(self.image, 2, 4)
+        short, _, short_bits = spiht_decode(gray, stream, 100)
+        full, coefficients, full_bits = spiht_decode(gray, stream, stream.bits)
+        self.assertEqual((short_bits, full_bits), (100, stream.bits))
+        self.assertEqual(full.size, self.image.size)
+        self.assertFalse(np.array_equal(short, full))
+        previews = subband_previews(original, coefficients, stream.levels)
+        self.assertEqual([preview.shape for preview in previews], [(32, 48), (32, 48)])
 
     @unittest.skipUnless(features.check("jpg_2000"), "OpenJPEG unavailable")
     def test_jp2_payload_and_reversible_roundtrip(self):

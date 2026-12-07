@@ -1,15 +1,17 @@
 """File menu and source picker for the modern workstation preview."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
+import re
 
 from PIL import Image
 import streamlit as st
 
 from ..media import (
     H264_TYPES, MAX_VIDEO_FRAME, MPEG_TYPES, frame_sort_key,
-    raw_frame_count, read_raw_frame, read_video_frame,
+    parse_vcdemo_header, raw_frame_count, read_raw_frame, read_video_frame,
 )
 
 OPEN_IMAGE = "開啟圖片"
@@ -20,12 +22,21 @@ SOURCE_MODES = (OPEN_IMAGE, OPEN_SEQUENCE, OPEN_MPEG, OPEN_H264)
 
 
 @dataclass(frozen=True)
+class ImageSequence:
+    count: int
+    current: int
+    key: str
+    read: Callable[[int], Image.Image]  # 1-based frame number
+
+
+@dataclass(frozen=True)
 class Source:
     image: Image.Image
     name: str
     size: int
     token: tuple
     details: str = ""
+    sequence: ImageSequence | None = None
 
 
 def file_menu():
@@ -38,31 +49,83 @@ def _image_source(upload, read_image, *, details=""):
     return Source(read_image(upload), upload.name, upload.size, ("still", token, upload.name), details)
 
 
+def _move_frame(key, offset):
+    st.session_state[key] += offset
+
+
+def _frame_picker(count, key):
+    if key not in st.session_state:
+        st.session_state[key] = 1
+    current = st.number_input("目前影格", min_value=1, max_value=count, key=key, disabled=count == 1)
+    previous, following = st.columns(2)
+    previous.button("上一格", on_click=_move_frame, args=(key, -1), disabled=current == 1, width="stretch")
+    following.button("下一格", on_click=_move_frame, args=(key, 1), disabled=current == count, width="stretch")
+    return current
+
+
 def _select_sequence(formats, read_image):
     kind = st.radio("序列格式", ["多張圖片", "原始 Y／YUV"], horizontal=True, key="preview_sequence_format")
     if kind == "多張圖片":
-        uploads = st.file_uploader("依檔名排序的影像序列", type=formats,
+        uploads = st.file_uploader("依檔名排序的影像序列", type=[*formats, "seq"],
                                    accept_multiple_files=True, key="preview_sequence")
         if not uploads:
             return None
-        frames = sorted(uploads, key=lambda file: frame_sort_key(file.name))
-        number = st.number_input("目前影格", min_value=1, max_value=len(frames), value=1)
-        return _image_source(frames[number - 1], read_image, details=f"圖片序列 · 第 {number} / {len(frames)} 格")
+        descriptors = [file for file in uploads if Path(file.name).suffix.lower() == ".seq"]
+        if len(descriptors) > 1:
+            raise ValueError("一次請只選一個 .seq 描述檔。")
+        if descriptors:
+            descriptor = descriptors[0]
+            if not descriptor.getvalue().startswith(b"BM"):
+                raise ValueError("VcDemo 的 .seq 應是第一張影格的 BMP 副本。")
+            prefix = re.escape(Path(descriptor.name).stem)
+            pattern = re.compile(rf"{prefix}([0-9]+)\.bmp", re.IGNORECASE)
+            indexed = {1: descriptor}
+            for file in uploads:
+                match = pattern.fullmatch(file.name)
+                if match and int(match[1]) > 1:
+                    indexed[int(match[1])] = file
+            numbers = sorted(indexed)
+            frames = [indexed[n] for n in numbers]
+            st.caption("後續影格請一併選取同名的編號 BMP；瀏覽器需要你選取原始檔案。")
+            if numbers[-1] != len(numbers):
+                st.warning("影格編號有缺號，預覽將依已上傳的影格依序播放。")
+        else:
+            frames = sorted(uploads, key=lambda file: frame_sort_key(file.name))
+        digest = sha256()
+        for frame in frames:
+            digest.update(frame.name.encode("utf-8"))
+            digest.update(sha256(frame.getbuffer()).digest())
+        key = f"sequence_{digest.hexdigest()}"
+        count = len(frames)
+        number = _frame_picker(count, key)
+        file = frames[number - 1]
+        sequence = ImageSequence(count, number, key, lambda n: read_image(frames[n - 1]))
+        return Source(sequence.read(number), file.name, file.size, (key, number),
+                      f"圖片序列 · 第 {number} / {count} 格", sequence)
 
     upload = st.file_uploader("原始 Y／YUV 檔", type=["y", "yuv"], key="preview_raw")
     if upload is None:
         return None
     yuv = Path(upload.name).suffix.lower() == ".yuv"
-    st.caption("YUV 採 I420（8-bit 4:2:0）；.y 是 8-bit 灰階。請輸入檔案的原始尺寸。")
-    w, h = st.columns(2)
-    width = w.number_input("寬度（px）", 1, 8192, value=352)
-    height = h.number_input("高度（px）", 1, 8192, value=288)
+    header_file = st.file_uploader("VcDemo .hdr 標頭（選填）", type=["hdr"], key="preview_raw_header")
+    if header_file is None:
+        st.caption("YUV 採 I420（8-bit 4:2:0）；.y 是 8-bit 灰階。請輸入檔案的原始尺寸。")
+        w, h = st.columns(2)
+        width = w.number_input("寬度（px）", 1, 8192, value=352)
+        height = h.number_input("高度（px）", 1, 8192, value=288)
+    else:
+        header = parse_vcdemo_header(header_file.getvalue())
+        width, height, yuv = header.width, header.height, header.yuv
+        st.caption(f"已從 .hdr 讀入 {width} × {height} px · {header.frames} 格")
     count = raw_frame_count(upload.size, width, height, yuv=yuv)
-    number = st.number_input("目前影格", min_value=1, max_value=count, value=1)
+    if header_file is not None and count != header.frames:
+        raise ValueError(f".hdr 標示 {header.frames} 格，實際讀到 {count} 格。請確認配對檔案。")
     data = upload.getbuffer()
-    image = read_raw_frame(data, width, height, number - 1, yuv=yuv)
-    token = ("raw", sha256(data).hexdigest(), width, height, number, yuv)
-    return Source(image, upload.name, upload.size, token, f"原始序列 · 第 {number} / {count} 格")
+    key = f"sequence_{sha256(data).hexdigest()}_{width}_{height}_{int(yuv)}"
+    number = _frame_picker(count, key)
+    sequence = ImageSequence(count, number, key, lambda n: read_raw_frame(data, width, height, n - 1, yuv=yuv))
+    return Source(sequence.read(number), upload.name, upload.size, (key, number),
+                  f"原始序列 · 第 {number} / {count} 格", sequence)
 
 
 def _select_video(mode):

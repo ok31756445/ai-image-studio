@@ -13,7 +13,8 @@ from ..darkroom import download, show_metrics
 from ..dct import MAX_QUANTIZATION_STEP, forward_dct, inverse_dct, quantize_dct
 from ..dpcm import MAX_DPCM_BITS, MIN_DPCM_BITS, PREDICTORS, dpcm_roundtrip, simulate_dpcm_channel
 from ..workbench import _render_compare
-from .codec_options import ADDITIONAL_MODES, JP2, parameters, reconstruct
+from .codec_options import ADDITIONAL_MODES, JP2, SPIHT, parameters, reconstruct
+from .lab_records import record_button, stack_button
 
 DPCM_MODE = "DPCM 預測壓縮"
 DCT_MODES = ("DCT 完整係數", "DCT 有損量化")
@@ -116,6 +117,17 @@ def render(image):
     with controls, st.container(border=True, key="preview_card_lab_controls"):
         st.subheader("壓縮設定")
         mode = select_mode()
+        if mode == SPIHT:
+            from . import spiht_lab
+
+            state = spiht_lab.prepare(image)
+            with stage, st.container(border=True, key="preview_stage_compression"):
+                st.subheader("SPIHT 漸進解碼")
+                spiht_lab.show_stage(state, _render_comparison)
+            with analysis, st.container(border=True, key="preview_card_lab_metrics"):
+                st.subheader("位元率與品質")
+                spiht_lab.show_analysis(state)
+            return
         parameter = None
         if mode in ADDITIONAL_MODES:
             parameter = parameters(mode)
@@ -175,6 +187,9 @@ def render(image):
             return
         reference, reconstructed, measures, payload, zeros = result[:5]
         show_metrics(measures, zero_ratio=zeros)
+        stack_button(reconstructed, f"{mode} 重建", "stack_compression")
+        if payload is not None:
+            record_button(mode, parameter, len(payload) * 8, reference.width * reference.height, measures, "實際檔案")
         if payload is not None:
             file_type = "JPEG 2000" if mode == JP2 else "JPEG"
             st.metric(f"{file_type} 檔案大小", f"{len(payload) / 1024:.2f} KiB")

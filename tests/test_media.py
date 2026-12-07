@@ -2,10 +2,16 @@ import unittest
 
 import numpy as np
 
-from python_image_studio.media import frame_sort_key, raw_frame_count, read_raw_frame
+from python_image_studio.media import frame_sort_key, parse_vcdemo_header, raw_frame_count, read_raw_frame
 
 
 class MediaTest(unittest.TestCase):
+    def test_vcdemo_header_reads_height_first_and_rejects_unsupported_layout(self):
+        header = parse_vcdemo_header(b"/* sample path (ignored)\r\n288\r\n352\n1\n2\n21\n")
+        self.assertEqual((header.width, header.height, header.yuv, header.frames), (352, 288, True, 21))
+        with self.assertRaises(ValueError):
+            parse_vcdemo_header(b"288\n352\n0\n2\n21\n")
+
     def test_sequence_orders_frame_numbers_naturally(self):
         self.assertEqual(
             sorted(["frame10.bmp", "Frame2.bmp", "frame1.bmp"], key=frame_sort_key),

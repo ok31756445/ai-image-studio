@@ -1,5 +1,7 @@
 """Read individual frames from local image sequences and video streams."""
 
+from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
@@ -11,6 +13,28 @@ MAX_FRAME_PIXELS = 8_000_000
 MAX_VIDEO_FRAME = 300
 MPEG_TYPES = ("mpeg", "mpg", "m1v", "m2v")
 H264_TYPES = ("h264", "264", "avc")
+
+
+@dataclass(frozen=True)
+class SequenceHeader:
+    width: int
+    height: int
+    yuv: bool
+    frames: int
+
+
+def parse_vcdemo_header(data):
+    try:
+        lines = data.decode("utf-8-sig").splitlines()
+        numbers = [int(line.strip()) for line in lines if line.strip() and not line.lstrip().startswith("/*")]
+        height, width, progressive, chroma, frames = numbers
+    except (UnicodeError, ValueError) as error:
+        raise ValueError(".hdr 需要五行數值：高、寬、掃描方式、色彩格式及總影格數。") from error
+    if progressive != 1 or chroma not in (0, 2):
+        raise ValueError("目前支援逐行掃描的灰階（0）及 YUV 4:2:0（2）標頭。")
+    if width < 1 or height < 1 or frames < 1:
+        raise ValueError(".hdr 的影像尺寸及影格數必須大於零。")
+    return SequenceHeader(width, height, chroma == 2, frames)
 
 
 def frame_sort_key(filename):
@@ -55,8 +79,20 @@ def _opencv():
 
 def read_video_frame(data, extension, index):
     """Read the requested decoded frame in display order using OpenCV's FFmpeg backend."""
-    if extension not in (*MPEG_TYPES, *H264_TYPES) or not 0 <= index < MAX_VIDEO_FRAME:
+    frames = iter_video_frames(data, extension, start=index, limit=1)
+    with closing(frames):
+        try:
+            return next(frames)
+        except StopIteration as error:
+            raise ValueError(f"讀不到第 {index + 1} 格；請選擇更前面的影格。") from error
+
+
+def iter_video_frames(data, extension, *, start=0, limit=120):
+    """Yield decoded frames in display order, and release the file on close."""
+    if extension not in (*MPEG_TYPES, *H264_TYPES) or not 0 <= start < MAX_VIDEO_FRAME:
         raise ValueError("不支援的影片格式或影格位置。")
+    if not 1 <= limit <= MAX_VIDEO_FRAME - start:
+        raise ValueError("讀取範圍超過支援的影格數。")
     cv2 = _opencv()
     with TemporaryDirectory(prefix="darkroom-video-") as folder:
         path = Path(folder) / f"source.{extension}"
@@ -69,15 +105,15 @@ def read_video_frame(data, extension, index):
             height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
             if width * height > MAX_FRAME_PIXELS:
                 raise ValueError("影片影格超過 800 萬像素，請先縮小。")
-            for frame_index in range(index + 1):
-                ok = capture.grab()
+            for _ in range(start):
+                if not capture.grab():
+                    return
+            for _ in range(limit):
+                ok, frame = capture.read()
                 if not ok:
-                    raise ValueError(f"讀不到第 {index + 1} 格，解碼於第 {frame_index + 1} 格停止。")
-            ok, frame = capture.retrieve()
-            if not ok:
-                raise ValueError(f"無法取得第 {index + 1} 格。")
-            if frame.shape[0] * frame.shape[1] > MAX_FRAME_PIXELS:
-                raise ValueError("影片影格超過 800 萬像素，請先縮小。")
-            return Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                    return
+                if frame.shape[0] * frame.shape[1] > MAX_FRAME_PIXELS:
+                    raise ValueError("影片影格超過 800 萬像素，請先縮小。")
+                yield Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
         finally:
             capture.release()
