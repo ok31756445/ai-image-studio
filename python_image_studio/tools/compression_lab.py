@@ -11,7 +11,7 @@ from ..compression import difference_heatmap, jpeg_roundtrip
 from ..core import psnr
 from ..darkroom import download, show_metrics
 from ..dct import MAX_QUANTIZATION_STEP, forward_dct, inverse_dct, quantize_dct
-from ..dpcm import MAX_DPCM_BITS, MIN_DPCM_BITS, PREDICTORS, dpcm_roundtrip
+from ..dpcm import MAX_DPCM_BITS, MIN_DPCM_BITS, PREDICTORS, dpcm_roundtrip, simulate_dpcm_channel
 from ..workbench import _render_compare
 
 DPCM_MODE = "DPCM 預測壓縮"
@@ -24,8 +24,14 @@ def _run_experiment(image, mode, parameter):
         payload, reconstruction, measures = jpeg_roundtrip(image, parameter)
         return image.convert("RGB"), reconstruction, measures, payload, None
     if mode == DPCM_MODE:
-        reference, reconstruction = dpcm_roundtrip(image, *parameter)
-        return Image.fromarray(reference), Image.fromarray(reconstruction), psnr(reference, reconstruction), None, None
+        predictor, bits, channel = parameter
+        if channel is None:
+            reference, reconstruction = dpcm_roundtrip(image, predictor, bits)
+            return Image.fromarray(reference), Image.fromarray(reconstruction), psnr(reference, reconstruction), None, None
+        error_rate, seed = channel
+        reference, clean, noisy, flipped = simulate_dpcm_channel(image, predictor, bits, error_rate, seed)
+        report = (Image.fromarray(clean), flipped, psnr(reference, clean))
+        return Image.fromarray(reference), Image.fromarray(noisy), psnr(reference, noisy), None, None, report
     dct = forward_dct(image)
     transform = dct if parameter is None else quantize_dct(dct, parameter)
     reconstruction = inverse_dct(transform)
@@ -33,10 +39,12 @@ def _run_experiment(image, mode, parameter):
     return Image.fromarray(dct.grayscale), Image.fromarray(reconstruction), psnr(dct.grayscale, reconstruction), None, zeros
 
 
-def _render_comparison(source, result, *, spectrum=False):
+def _render_comparison(source, result, *, spectrum=False, clean=None):
     views = ["拖曳對照", "差異熱圖"]
     if spectrum:
         views.append("DCT 頻譜")
+    if clean is not None:
+        views.append("通道錯誤熱圖")
     mode = st.radio("檢視方式", views, horizontal=True, key="lab_comparison")
     if mode == "DCT 頻譜":
         with st.spinner("正在繪製量化前的頻譜…"):
@@ -45,11 +53,14 @@ def _render_comparison(source, result, *, spectrum=False):
             st.image(frequencies.preview, caption="量化前的 DCT 頻譜（對數幅值）", width="stretch")
         st.caption(f"{rows * cols:,} 個區塊 · 補齊後 {cols * 8} × {rows * 8} px")
         return
-    if mode == "差異熱圖":
-        heatmap = difference_heatmap(source, result)
+    if mode in ("差異熱圖", "通道錯誤熱圖"):
+        reference = clean if mode == "通道錯誤熱圖" else source
+        heatmap = difference_heatmap(reference, result)
         heatmap.thumbnail((1200, 1200))
         st.image(heatmap, width="stretch")
         st.caption("深色 = 0；亮黃色 = 平均絕對差 ≥ 32（像素值 0–255）。")
+        if mode == "通道錯誤熱圖":
+            st.caption("比較相同模型和位元數下，有／無通道錯誤的兩張重建圖。")
     else:
         previews = (source.copy(), result.copy())
         for preview in previews:
@@ -106,7 +117,17 @@ def render(image):
         elif mode == DPCM_MODE:
             predictor = st.selectbox("預測模型", list(PREDICTORS), format_func=PREDICTORS.__getitem__, key="dpcm_predictor")
             bits = st.slider("每像素差值位元數", MIN_DPCM_BITS, MAX_DPCM_BITS, 4, key="dpcm_bits")
-            parameter = (predictor, bits)
+            channel = None
+            with st.expander("通道錯誤"):
+                if st.checkbox("模擬位元翻轉", key="dpcm_channel_enabled"):
+                    percentage = st.select_slider(
+                        "每位元錯誤機率", options=[0.01, 0.05, 0.1, 0.5, 1.0, 2.0, 5.0],
+                        value=0.5, format_func=lambda value: f"{value:g}%", key="dpcm_ber",
+                    )
+                    seed = st.number_input("隨機種子", 0, 999999, value=1, key="dpcm_channel_seed")
+                    channel = (percentage / 100, int(seed))
+                    st.caption("相同的參數和種子會重現同一次模擬。")
+            parameter = (predictor, bits, channel)
             st.caption("用已重建的鄰近像素預測亮度，量化差值後，加回預測值重建。支援最多 100 萬像素。")
             with st.expander("量化階數與基準"):
                 st.write(f"{bits} 位元提供 {(1 << bits) - 1} 個有效量化階（含零），保留一個未使用的編碼。")
@@ -123,13 +144,15 @@ def render(image):
 
     saved = st.session_state.get("lab_result")
     result = saved[1] if saved is not None and saved[0] == settings else None
+    channel_report = result[5] if result is not None and len(result) > 5 else None
     with stage, st.container(border=True, key="preview_stage_compression"):
         st.subheader("重建比較")
         if result is None:
             st.image(image, caption="來源影像", width="stretch")
             st.info("以目前設定執行重建後，即可查看前後對照。")
         else:
-            _render_comparison(result[0], result[1], spectrum=mode in MODES[:2])
+            clean = channel_report[0] if channel_report is not None else None
+            _render_comparison(result[0], result[1], spectrum=mode in MODES[:2], clean=clean)
         if mode == "JPEG 壓縮":
             _render_curve(image)
 
@@ -138,7 +161,7 @@ def render(image):
         if result is None:
             st.caption("等待目前設定的重建結果。")
             return
-        reference, reconstructed, measures, payload, zeros = result
+        reference, reconstructed, measures, payload, zeros = result[:5]
         show_metrics(measures, zero_ratio=zeros)
         if payload is not None:
             st.metric("JPEG 檔案大小", f"{len(payload) / 1024:.2f} KiB")
@@ -150,6 +173,13 @@ def render(image):
         elif mode == DPCM_MODE:
             st.metric("名目位元率", f"{parameter[1]} bit／像素")
             st.caption("使用灰階原圖比較。位元率按固定長度差值代碼估算，下載為重建 PNG。")
+            if channel_report is not None:
+                _, flips, (clean_psnr, clean_mse) = channel_report
+                total_bits = reference.width * reference.height * parameter[1]
+                st.metric("實際翻轉位元", f"{flips:,} / {total_bits:,}")
+                st.caption(f"實測位元錯誤率 {flips / total_bits:.3%}")
+                st.markdown("**無通道錯誤基準**")
+                show_metrics((clean_psnr, clean_mse))
             download(reconstructed, "下載重建 PNG", "dpcm-reconstructed.png")
         else:
             st.caption("DCT 模式的比較基準為灰階原圖。")

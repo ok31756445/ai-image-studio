@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 from PIL import Image
 
-from python_image_studio.dpcm import PREDICTORS, dpcm_roundtrip
+from python_image_studio.dpcm import PREDICTORS, _decode, dpcm_roundtrip, simulate_dpcm_channel
 
 
 class DPCMTest(unittest.TestCase):
@@ -24,3 +24,21 @@ class DPCMTest(unittest.TestCase):
         for model, bits in (("missing", 4), ("left", 1), ("mean", 10)):
             with self.subTest(model=model, bits=bits), self.assertRaises(ValueError):
                 dpcm_roundtrip(source, model, bits)
+
+    def test_zero_error_channel_matches_clean_reconstruction(self):
+        source = Image.fromarray(np.arange(35, dtype=np.uint8).reshape(5, 7))
+        _, clean, noisy, flips = simulate_dpcm_channel(source, "mean", 4, 0.0, 1)
+        self.assertEqual(flips, 0)
+        np.testing.assert_array_equal(clean, noisy)
+
+    def test_same_seed_repeats_the_channel_errors(self):
+        source = Image.new("L", (16, 16), 128)
+        first = simulate_dpcm_channel(source, "left", 5, 0.05, 1)
+        second = simulate_dpcm_channel(source, "left", 5, 0.05, 1)
+        self.assertGreater(first[3], 0)
+        self.assertEqual(first[3], second[3])
+        np.testing.assert_array_equal(first[2], second[2])
+
+    def test_one_changed_code_can_affect_following_pixels(self):
+        codes = np.array([[7, 6, 7, 7]], dtype=np.uint16)
+        np.testing.assert_array_equal(_decode(codes, "left", 4), [[128, 92, 92, 92]])

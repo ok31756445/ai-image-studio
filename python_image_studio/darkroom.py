@@ -15,6 +15,7 @@ from python_image_studio.core import (
 from python_image_studio.dct import MAX_QUANTIZATION_STEP, forward_dct, inverse_dct, quantize_dct
 from python_image_studio.face import annotate_faces, detect_faces
 from python_image_studio.permutation import MAX_ROUNDS, permute_pixels
+from python_image_studio.tools.file_source import Source, file_menu, select_source
 from python_image_studio.workbench import FACE_MODEL, PRESETS, _preset_matrix, _render_compare
 
 FORMATS = ["png", "jpg", "jpeg", "bmp"]
@@ -28,6 +29,8 @@ STYLE = """
 [data-testid="stSidebar"] { border-right:1px solid var(--edge); }
 [class*="st-key-preview_card"] { background:var(--surface); border-color:var(--edge); border-radius:12px; }
 [class*="st-key-preview_stage"] { background:var(--stage); border-color:var(--edge); border-radius:16px; }
+.st-key-preview_card_filebar { border-radius:8px; border-color:var(--edge); }
+.st-key-preview_card_filebar [data-testid="stCaptionContainer"] { overflow-wrap:anywhere; }
 [data-testid="stHeading"] h1 { font-size:clamp(1.75rem, 4vw, 2.65rem); letter-spacing:-.035em; }
 [data-testid="stMetricValue"] { font-family:"Spline Sans Mono", Consolas, monospace; font-variant-numeric:tabular-nums; }
 [data-testid="stBaseButton-primary"] { background:var(--accent); color:#14110c; font-weight:650; }
@@ -296,26 +299,47 @@ def run_darkroom(*, preview=False, compression_lab=False):
         st.caption("上傳限 40 MB · 32 MP · CPU 推論")
         st.button("清除處理結果", on_click=clear_results, width="stretch")
 
+    show_file_menu = compression_lab
+    if show_file_menu:
+        with st.container(border=True, key="preview_card_filebar"):
+            menu, active = st.columns([1, 5], vertical_alignment="center")
+            with menu:
+                source_mode = file_menu()
+            status_area = active.empty()
+
     with st.sidebar:
-        st.subheader("來源影像")
-        upload = st.file_uploader("上傳 PNG、JPG／JPEG 或 BMP", type=FORMATS)
-        token = sha256(upload.getvalue()).hexdigest() if upload is not None else None
+        source = None
+        try:
+            if show_file_menu:
+                source = select_source(source_mode, FORMATS, read_image)
+            else:
+                st.subheader("來源影像")
+                upload = st.file_uploader("上傳 PNG、JPG／JPEG 或 BMP", type=FORMATS)
+                if upload is not None:
+                    token = sha256(upload.getvalue()).hexdigest()
+                    source = Source(read_image(upload), upload.name, upload.size, ("still", token))
+        except (ValueError, UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
+            st.error(f"無法讀取來源：{error}")
+        token = source.token if source is not None else None
         if token != st.session_state.get("source_token"):
             st.session_state.source_token = token
             clear_results()
             reset_color()
-        image = None
-        if upload is not None:
-            try:
-                image = read_image(upload)
-            except (ValueError, UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
-                st.error(f"無法讀取影像：{error}")
-            if image is not None:
-                with st.container(border=True, key="preview_card_metadata"):
-                    metadata = image_metadata(image, upload.name, upload.size)
-                    st.write(metadata["檔名"])
-                    st.caption(f"{metadata['解析度']} · {metadata['像素']} · {metadata['格式']}")
-                    st.caption(f"{metadata['檔案大小']} · {metadata['色彩維度']}")
+        image = source.image if source is not None else None
+        if source is not None:
+            with st.container(border=True, key="preview_card_metadata"):
+                metadata = image_metadata(image, source.name, source.size)
+                st.text(metadata["檔名"])
+                st.caption(f"{metadata['解析度']} · {metadata['像素']} · {metadata['格式']}")
+                st.caption(f"{metadata['檔案大小']} · {metadata['色彩維度']}")
+                if source.details:
+                    st.caption(source.details)
+    if show_file_menu:
+        if source is None:
+            status_area.caption(f"{source_mode} · 請在側欄選擇來源")
+        else:
+            label = f"{source.name} · {source.details}" if source.details else source.name
+            status_area.text(label)
 
     # Keep the color controls when an inactive workspace stops rendering them.
     for channel in "RGBYUV":
@@ -332,7 +356,10 @@ def run_darkroom(*, preview=False, compression_lab=False):
             if image is None:
                 with st.container(border=True, key="preview_stage_empty"):
                     st.subheader("從上傳影像開始")
-                    st.write("從側欄選擇影像，即可查看色彩、套用卷積濾波或偵測人臉。")
+                    if show_file_menu:
+                        st.write("使用上方「檔案」選單切換來源，載入後即可查看或處理目前的圖片與影格。")
+                    else:
+                        st.write("從側欄選擇影像，即可查看色彩、套用卷積濾波或偵測人臉。")
             else:
                 render_workbench(image)
     if frequency.open:
