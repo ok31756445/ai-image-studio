@@ -13,13 +13,18 @@ from ..darkroom import download, show_metrics
 from ..dct import MAX_QUANTIZATION_STEP, forward_dct, inverse_dct, quantize_dct
 from ..dpcm import MAX_DPCM_BITS, MIN_DPCM_BITS, PREDICTORS, dpcm_roundtrip, simulate_dpcm_channel
 from ..workbench import _render_compare
+from .codec_options import ADDITIONAL_MODES, JP2, parameters, reconstruct
 
 DPCM_MODE = "DPCM 預測壓縮"
-MODES = ("DCT 完整係數", "DCT 有損量化", "JPEG 壓縮", DPCM_MODE)
+DCT_MODES = ("DCT 完整係數", "DCT 有損量化")
+MODES = (*DCT_MODES, "JPEG 壓縮", DPCM_MODE, *ADDITIONAL_MODES)
 SWEEP_QUALITIES = (10, 25, 45, 65, 80, 95)
 
 
 def _run_experiment(image, mode, parameter):
+    if mode in ADDITIONAL_MODES:
+        source, reconstruction, payload, details = reconstruct(image, mode, parameter)
+        return source, reconstruction, psnr(source, reconstruction), payload, None, details
     if mode == "JPEG 壓縮":
         payload, reconstruction, measures = jpeg_roundtrip(image, parameter)
         return image.convert("RGB"), reconstruction, measures, payload, None
@@ -102,13 +107,19 @@ def _render_curve(image):
             st.caption("完全一致的結果列在表格中，∞ dB 無法繪在有限座標軸上。")
 
 
+def select_mode():
+    return st.selectbox("實驗模式", MODES, index=2, key="lab_mode")
+
+
 def render(image):
     controls, stage, analysis = st.columns([1.05, 2.4, 1.15], gap="medium")
     with controls, st.container(border=True, key="preview_card_lab_controls"):
         st.subheader("壓縮設定")
-        mode = st.radio("實驗模式", MODES, index=2, key="lab_mode")
+        mode = select_mode()
         parameter = None
-        if mode == "JPEG 壓縮":
+        if mode in ADDITIONAL_MODES:
+            parameter = parameters(mode)
+        elif mode == "JPEG 壓縮":
             parameter = st.slider("JPEG 品質", 1, 95, 65)
             st.caption("編碼並解碼實際 JPEG，使用 RGB 影像作為比較基準。")
         elif mode == "DCT 有損量化":
@@ -144,7 +155,8 @@ def render(image):
 
     saved = st.session_state.get("lab_result")
     result = saved[1] if saved is not None and saved[0] == settings else None
-    channel_report = result[5] if result is not None and len(result) > 5 else None
+    extra = result[5] if result is not None and len(result) > 5 else None
+    channel_report = extra if mode == DPCM_MODE else None
     with stage, st.container(border=True, key="preview_stage_compression"):
         st.subheader("重建比較")
         if result is None:
@@ -152,7 +164,7 @@ def render(image):
             st.info("以目前設定執行重建後，即可查看前後對照。")
         else:
             clean = channel_report[0] if channel_report is not None else None
-            _render_comparison(result[0], result[1], spectrum=mode in MODES[:2], clean=clean)
+            _render_comparison(result[0], result[1], spectrum=mode in DCT_MODES, clean=clean)
         if mode == "JPEG 壓縮":
             _render_curve(image)
 
@@ -164,12 +176,16 @@ def render(image):
         reference, reconstructed, measures, payload, zeros = result[:5]
         show_metrics(measures, zero_ratio=zeros)
         if payload is not None:
-            st.metric("JPEG 檔案大小", f"{len(payload) / 1024:.2f} KiB")
+            file_type = "JPEG 2000" if mode == JP2 else "JPEG"
+            st.metric(f"{file_type} 檔案大小", f"{len(payload) / 1024:.2f} KiB")
             st.metric("壓縮率", f"{reference.width * reference.height * 3 / len(payload):.2f}:1")
             st.caption("比較基準為未壓縮 RGB 的 3 bytes／像素。")
-            st.download_button(
-                "下載 JPEG", payload, f"compression-q{parameter}.jpg", "image/jpeg", width="stretch", on_click="ignore"
-            )
+            filename, mime = ("compression.jp2", "image/jp2") if mode == JP2 else (f"compression-q{parameter}.jpg", "image/jpeg")
+            st.download_button(f"下載 {file_type}", payload, filename, mime, width="stretch", on_click="ignore")
+        elif mode in ADDITIONAL_MODES:
+            for label, value in extra.items():
+                st.metric(label, value)
+            download(reconstructed, "下載重建 PNG", "reconstructed.png")
         elif mode == DPCM_MODE:
             st.metric("名目位元率", f"{parameter[1]} bit／像素")
             st.caption("使用灰階原圖比較。位元率按固定長度差值代碼估算，下載為重建 PNG。")

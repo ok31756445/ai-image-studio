@@ -364,14 +364,21 @@ def run_darkroom(*, preview=False, compression_lab=False):
                 render_workbench(image)
     if frequency.open:
         with frequency:
-            if image is None:
-                st.info("請先從側欄上傳來源影像。")
-                if compression_lab:
-                    st.caption("上傳後可選擇 JPEG、8×8 DCT／IDCT 或 DPCM 預測壓縮。")
-            elif compression_lab:
-                from .tools.compression_lab import render
+            if compression_lab:
+                from .tools.compression_lab import render, select_mode
 
-                render(image)
+                if image is None:
+                    controls, stage = st.columns([1.05, 3.55], gap="medium")
+                    with controls, st.container(border=True, key="preview_card_lab_controls"):
+                        st.subheader("壓縮設定")
+                        select_mode()
+                    with stage, st.container(border=True, key="preview_stage_compression"):
+                        st.subheader("重建比較")
+                        st.info("請從側欄上傳來源影像，再執行選定的實驗模式。")
+                else:
+                    render(image)
+            elif image is None:
+                st.info("請先從側欄上傳來源影像。")
             else:
                 render_frequency(image)
     if scramble.open:
