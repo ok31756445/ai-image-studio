@@ -1,0 +1,139 @@
+"""VcDemo-inspired image compression workspace."""
+
+from math import isfinite
+
+import numpy as np
+import pandas as pd
+from PIL import Image
+import streamlit as st
+
+from ..compression import difference_heatmap, jpeg_roundtrip
+from ..core import psnr
+from ..darkroom import download, show_metrics
+from ..dct import MAX_QUANTIZATION_STEP, forward_dct, inverse_dct, quantize_dct
+from ..workbench import _render_compare
+
+MODES = ("DCT 完整係數", "DCT 有損量化", "JPEG 壓縮")
+SWEEP_QUALITIES = (10, 25, 45, 65, 80, 95)
+
+
+def _run_experiment(image, mode, parameter):
+    if mode == "JPEG 壓縮":
+        payload, reconstruction, measures = jpeg_roundtrip(image, parameter)
+        return image.convert("RGB"), reconstruction, measures, payload, None
+    dct = forward_dct(image)
+    transform = dct if parameter is None else quantize_dct(dct, parameter)
+    reconstruction = inverse_dct(transform)
+    zeros = None if parameter is None else 1 - np.count_nonzero(transform.coefficients) / transform.coefficients.size
+    return Image.fromarray(dct.grayscale), Image.fromarray(reconstruction), psnr(dct.grayscale, reconstruction), None, zeros
+
+
+def _render_comparison(source, result, *, spectrum=False):
+    views = ["拖曳對照", "差異熱圖"]
+    if spectrum:
+        views.append("DCT 頻譜")
+    mode = st.radio("檢視方式", views, horizontal=True, key="lab_comparison")
+    if mode == "DCT 頻譜":
+        with st.spinner("正在繪製量化前的頻譜…"):
+            frequencies = forward_dct(source)
+            rows, cols = frequencies.coefficients.shape[:2]
+            st.image(frequencies.preview, caption="量化前的 DCT 頻譜（對數幅值）", width="stretch")
+        st.caption(f"{rows * cols:,} 個區塊 · 補齊後 {cols * 8} × {rows * 8} px")
+        return
+    if mode == "差異熱圖":
+        heatmap = difference_heatmap(source, result)
+        heatmap.thumbnail((1200, 1200))
+        st.image(heatmap, width="stretch")
+        st.caption("深色 = 0；亮黃色 = 平均絕對差 ≥ 32（像素值 0–255）。")
+    else:
+        previews = (source.copy(), result.copy())
+        for preview in previews:
+            preview.thumbnail((1200, 1200))
+        _render_compare(*(np.asarray(preview.convert("RGB")) for preview in previews), labels=("參考影像", "重建影像"))
+        st.caption("預覽會縮放以便比較；PSNR 與 MSE 使用原尺寸像素。")
+
+
+def _render_curve(image):
+    with st.expander("檔案大小與畫質比較"):
+        if st.button("測試 6 組 JPEG 品質", width="stretch"):
+            try:
+                with st.spinner("正在編碼與比較 6 組品質…"):
+                    samples = []
+                    for quality in SWEEP_QUALITIES:
+                        payload, _, (score, mse) = jpeg_roundtrip(image, quality)
+                        samples.append((quality, len(payload), score, mse))
+                    st.session_state.lab_curve = samples
+            except (ValueError, OSError) as error:
+                st.error(str(error))
+        samples = st.session_state.get("lab_curve")
+        if not samples:
+            st.caption("以相同來源影像比較 JPEG 品質 10、25、45、65、80、95。")
+            return
+        points = pd.DataFrame(
+            [(size / 1024, score) for _, size, score, _ in samples if isfinite(score)],
+            columns=["檔案大小 (KiB)", "PSNR (dB)"],
+        ).sort_values("檔案大小 (KiB)")
+        if not points.empty:
+            st.line_chart(points, x="檔案大小 (KiB)", y="PSNR (dB)", height=240)
+        st.dataframe(
+            [
+                {"JPEG 品質": quality, "大小 (bytes)": size, "PSNR": f"{score:.2f} dB" if isfinite(score) else "∞ dB", "MSE": f"{mse:.4g}"}
+                for quality, size, score, mse in samples
+            ],
+            hide_index=True, width="stretch",
+        )
+        if len(points) != len(samples):
+            st.caption("完全一致的結果列在表格中，∞ dB 無法繪在有限座標軸上。")
+
+
+def render(image):
+    controls, stage, analysis = st.columns([1.05, 2.4, 1.15], gap="medium")
+    with controls, st.container(border=True, key="preview_card_lab_controls"):
+        st.subheader("壓縮設定")
+        mode = st.radio("實驗模式", MODES, index=2, key="lab_mode")
+        parameter = None
+        if mode == "JPEG 壓縮":
+            parameter = st.slider("JPEG 品質", 1, 95, 65)
+            st.caption("編碼並解碼實際 JPEG，使用 RGB 影像作為比較基準。")
+        elif mode == "DCT 有損量化":
+            parameter = st.slider("量化步長 Q", 1, MAX_QUANTIZATION_STEP, 32)
+            st.caption("灰階 8×8 DCT。步長較大時，較多係數可能取整為零。")
+        else:
+            st.caption("灰階 8×8 DCT，保留全部係數供 IDCT 重建。")
+        settings = (mode, parameter)
+        if st.button("執行重建", type="primary", width="stretch", key="lab_run"):
+            try:
+                with st.spinner("正在處理影像…"):
+                    st.session_state.lab_result = (settings, _run_experiment(image, *settings))
+            except (ValueError, OSError) as error:
+                st.error(str(error))
+
+    saved = st.session_state.get("lab_result")
+    result = saved[1] if saved is not None and saved[0] == settings else None
+    with stage, st.container(border=True, key="preview_stage_compression"):
+        st.subheader("重建比較")
+        if result is None:
+            st.image(image, caption="來源影像", width="stretch")
+            st.info("以目前設定執行重建後，即可查看前後對照。")
+        else:
+            _render_comparison(result[0], result[1], spectrum=mode != "JPEG 壓縮")
+        if mode == "JPEG 壓縮":
+            _render_curve(image)
+
+    with analysis, st.container(border=True, key="preview_card_lab_metrics"):
+        st.subheader("畫質與大小")
+        if result is None:
+            st.caption("等待目前設定的重建結果。")
+            return
+        reference, reconstructed, measures, payload, zeros = result
+        show_metrics(measures, zero_ratio=zeros)
+        if payload is not None:
+            st.metric("JPEG 檔案大小", f"{len(payload) / 1024:.2f} KiB")
+            st.metric("壓縮率", f"{reference.width * reference.height * 3 / len(payload):.2f}:1")
+            st.caption("比較基準為未壓縮 RGB 的 3 bytes／像素。")
+            st.download_button(
+                "下載 JPEG", payload, f"compression-q{parameter}.jpg", "image/jpeg", width="stretch", on_click="ignore"
+            )
+        else:
+            st.caption("DCT 模式的比較基準為灰階原圖。")
+            download(reconstructed, "下載重建 PNG", "dct-reconstructed.png")

@@ -46,7 +46,7 @@ button:focus-visible, input:focus-visible { outline:2px solid #FFBE53; outline-o
 
 
 def clear_results():
-    for key in RESULT_KEYS:
+    for key in (*RESULT_KEYS, "lab_result", "lab_curve"):
         st.session_state.pop(key, None)
 
 
@@ -277,14 +277,21 @@ def render_scramble(image):
                 show_metrics(output[2])
 
 
-def run_darkroom(*, preview=False):
-    page_title = "AI 光影研究室 · Stitch 預覽" if preview else "AI 光影研究室"
+def run_darkroom(*, preview=False, compression_lab=False):
+    page_title = "AI 光影研究室"
+    if preview and compression_lab:
+        page_title += " · 壓縮實驗室預覽"
+    elif preview:
+        page_title += " · Stitch 預覽"
     st.set_page_config(page_title=page_title, layout="wide", initial_sidebar_state="expanded")
     st.markdown(STYLE, unsafe_allow_html=True)
     title, status = st.columns([3, 1], gap="large")
     with title:
         st.title("AI 光影研究室")
-        st.caption("Stitch 介面預覽" if preview else "影像處理與視覺分析工作台")
+        if preview and compression_lab:
+            st.caption("壓縮實驗室預覽")
+        else:
+            st.caption("Stitch 介面預覽" if preview else "影像處理與視覺分析工作台")
     with status:
         st.caption("上傳限 40 MB · 32 MP · CPU 推論")
         st.button("清除處理結果", on_click=clear_results, width="stretch")
@@ -315,8 +322,9 @@ def run_darkroom(*, preview=False):
         key = f"preview_gain_{channel}"
         st.session_state[key] = st.session_state.get(key, 100)
 
+    frequency_label = "壓縮實驗室" if compression_lab else "8×8 DCT／IDCT"
     workbench, frequency, scramble = st.tabs(
-        ["影像工作台", "8×8 DCT／IDCT", "像素打散／還原"],
+        ["影像工作台", frequency_label, "像素打散／還原"],
         key="stitch_preview_tabs", on_change="rerun",
     )
     if workbench.open:
@@ -330,7 +338,11 @@ def run_darkroom(*, preview=False):
     if frequency.open:
         with frequency:
             if image is None:
-                st.info("請先從側欄上傳來源影像，再執行 8×8 DCT。")
+                st.info("請先從側欄上傳來源影像。")
+            elif compression_lab:
+                from .tools.compression_lab import render
+
+                render(image)
             else:
                 render_frequency(image)
     if scramble.open:
