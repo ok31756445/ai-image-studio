@@ -339,6 +339,8 @@ def run_darkroom(*, preview=False, compression_lab=False):
         with frequency:
             if image is None:
                 st.info("請先從側欄上傳來源影像。")
+                if compression_lab:
+                    st.caption("上傳後可選擇 JPEG、8×8 DCT／IDCT 或 DPCM 預測壓縮。")
             elif compression_lab:
                 from .tools.compression_lab import render
 

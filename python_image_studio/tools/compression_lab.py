@@ -11,9 +11,11 @@ from ..compression import difference_heatmap, jpeg_roundtrip
 from ..core import psnr
 from ..darkroom import download, show_metrics
 from ..dct import MAX_QUANTIZATION_STEP, forward_dct, inverse_dct, quantize_dct
+from ..dpcm import MAX_DPCM_BITS, MIN_DPCM_BITS, PREDICTORS, dpcm_roundtrip
 from ..workbench import _render_compare
 
-MODES = ("DCT 完整係數", "DCT 有損量化", "JPEG 壓縮")
+DPCM_MODE = "DPCM 預測壓縮"
+MODES = ("DCT 完整係數", "DCT 有損量化", "JPEG 壓縮", DPCM_MODE)
 SWEEP_QUALITIES = (10, 25, 45, 65, 80, 95)
 
 
@@ -21,6 +23,9 @@ def _run_experiment(image, mode, parameter):
     if mode == "JPEG 壓縮":
         payload, reconstruction, measures = jpeg_roundtrip(image, parameter)
         return image.convert("RGB"), reconstruction, measures, payload, None
+    if mode == DPCM_MODE:
+        reference, reconstruction = dpcm_roundtrip(image, *parameter)
+        return Image.fromarray(reference), Image.fromarray(reconstruction), psnr(reference, reconstruction), None, None
     dct = forward_dct(image)
     transform = dct if parameter is None else quantize_dct(dct, parameter)
     reconstruction = inverse_dct(transform)
@@ -98,6 +103,14 @@ def render(image):
         elif mode == "DCT 有損量化":
             parameter = st.slider("量化步長 Q", 1, MAX_QUANTIZATION_STEP, 32)
             st.caption("灰階 8×8 DCT。步長較大時，較多係數可能取整為零。")
+        elif mode == DPCM_MODE:
+            predictor = st.selectbox("預測模型", list(PREDICTORS), format_func=PREDICTORS.__getitem__, key="dpcm_predictor")
+            bits = st.slider("每像素差值位元數", MIN_DPCM_BITS, MAX_DPCM_BITS, 4, key="dpcm_bits")
+            parameter = (predictor, bits)
+            st.caption("用已重建的鄰近像素預測亮度，量化差值後，加回預測值重建。支援最多 100 萬像素。")
+            with st.expander("量化階數與基準"):
+                st.write(f"{bits} 位元提供 {(1 << bits) - 1} 個有效量化階（含零），保留一個未使用的編碼。")
+                st.caption("9 位元可表示 −255 到 255 的所有整數差值，可作無量化誤差的基準。")
         else:
             st.caption("灰階 8×8 DCT，保留全部係數供 IDCT 重建。")
         settings = (mode, parameter)
@@ -116,7 +129,7 @@ def render(image):
             st.image(image, caption="來源影像", width="stretch")
             st.info("以目前設定執行重建後，即可查看前後對照。")
         else:
-            _render_comparison(result[0], result[1], spectrum=mode != "JPEG 壓縮")
+            _render_comparison(result[0], result[1], spectrum=mode in MODES[:2])
         if mode == "JPEG 壓縮":
             _render_curve(image)
 
@@ -134,6 +147,10 @@ def render(image):
             st.download_button(
                 "下載 JPEG", payload, f"compression-q{parameter}.jpg", "image/jpeg", width="stretch", on_click="ignore"
             )
+        elif mode == DPCM_MODE:
+            st.metric("名目位元率", f"{parameter[1]} bit／像素")
+            st.caption("使用灰階原圖比較。位元率按固定長度差值代碼估算，下載為重建 PNG。")
+            download(reconstructed, "下載重建 PNG", "dpcm-reconstructed.png")
         else:
             st.caption("DCT 模式的比較基準為灰階原圖。")
             download(reconstructed, "下載重建 PNG", "dct-reconstructed.png")
