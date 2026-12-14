@@ -15,10 +15,11 @@ from ..media import (
 )
 
 OPEN_IMAGE = "開啟圖片"
+OPEN_CAMERA = "即時攝影機"
 OPEN_SEQUENCE = "開啟影像序列"
 OPEN_MPEG = "開啟 MPEG 串流"
 OPEN_H264 = "開啟 H.264 串流"
-SOURCE_MODES = (OPEN_IMAGE, OPEN_SEQUENCE, OPEN_MPEG, OPEN_H264)
+SOURCE_MODES = (OPEN_IMAGE, OPEN_CAMERA, OPEN_SEQUENCE, OPEN_MPEG, OPEN_H264)
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,24 @@ def file_menu():
 def _image_source(upload, read_image, *, details=""):
     token = sha256(upload.getvalue()).hexdigest()
     return Source(read_image(upload), upload.name, upload.size, ("still", token, upload.name), details)
+
+
+def camera_source(read_image):
+    with st.container(border=True, key="preview_card_camera"):
+        st.subheader("即時攝影機")
+        enabled = st.toggle("啟用攝影機", key="preview_camera_enabled")
+        if enabled:
+            st.caption("允許瀏覽器使用攝影機，並按拍照。只有擷取的單張照片會送到工作區。")
+            photo = st.camera_input("即時預覽與拍照", key="preview_camera_photo",
+                                    resolution="720p", width=540)
+            if photo is not None:
+                st.session_state.camera_capture = _image_source(photo, read_image, details="攝影機擷取")
+        source = st.session_state.get("camera_capture")
+        if source is not None:
+            st.caption("已擷取照片。可關閉攝影機並繼續使用這張影像。")
+        elif not enabled:
+            st.caption("開啟後可預覽鏡頭並擷取照片。")
+        return source
 
 
 def _move_frame(key, offset):

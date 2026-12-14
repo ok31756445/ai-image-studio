@@ -16,7 +16,7 @@ from python_image_studio.core import (
 from python_image_studio.dct import MAX_QUANTIZATION_STEP, forward_dct, inverse_dct, quantize_dct
 from python_image_studio.face import annotate_faces, detect_faces
 from python_image_studio.permutation import MAX_ROUNDS, permute_pixels
-from python_image_studio.tools.file_source import OPEN_IMAGE, file_menu, select_source
+from python_image_studio.tools.file_source import OPEN_CAMERA, OPEN_IMAGE, camera_source, file_menu, select_source
 from python_image_studio.studio_ui import distribution, heading, metadata_panel, navigation, sample_source
 from python_image_studio.workbench import FACE_MODEL, PRESETS, _preset_matrix, _render_compare
 
@@ -298,16 +298,26 @@ def run_darkroom(*, preview=False, compression_lab=False):
     source = None
     with picker:
         mode = file_menu() if compression_lab else OPEN_IMAGE
-        try:
-            source = select_source(mode, FORMATS, read_image)
-            if mode == OPEN_IMAGE and source is None:
-                source = sample_source()
-                st.caption("目前使用範例照片，選取圖片即可替換。")
-            if source:
-                st.text(f"已載入 {source.name}")
-        except (ValueError, UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
-            st.error(f"無法讀取來源：{error}")
+        if mode == OPEN_CAMERA:
+            st.caption("在主畫面啟用攝影機並擷取照片。")
+        else:
+            st.session_state.pop("camera_capture", None)
+            try:
+                source = select_source(mode, FORMATS, read_image)
+                if mode == OPEN_IMAGE and source is None:
+                    source = sample_source()
+                    st.caption("目前使用範例照片，選取圖片即可替換。")
+                if source:
+                    st.text(f"已載入 {source.name}")
+            except (ValueError, UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
+                st.error(f"無法讀取來源：{error}")
         st.caption("每檔上限 40 MB，單張圖片最多 32 MP。")
+
+    if mode == OPEN_CAMERA:
+        try:
+            source = camera_source(read_image)
+        except (ValueError, UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
+            st.error(f"無法讀取攝影機照片：{error}")
 
     token = source.token if source else None
     if token != st.session_state.get("source_token"):
@@ -341,7 +351,7 @@ def run_darkroom(*, preview=False, compression_lab=False):
                 render(source)
             else:
                 render_workbench(image, metadata, source.details)
-        else:
+        elif mode != OPEN_CAMERA:
             st.info(f"請在「開啟檔案」中選擇來源。現在的模式為「{mode}」。")
     elif active == frequency_label:
         if compression_lab:
