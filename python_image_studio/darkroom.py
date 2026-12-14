@@ -333,7 +333,7 @@ def run_darkroom(*, preview=False, compression_lab=False):
             if tool == "修補與去背":
                 from .tools.retouch import render
 
-                render(image)
+                render(source)
             else:
                 render_workbench(image, metadata, source.details)
         else:

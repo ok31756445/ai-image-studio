@@ -19,13 +19,15 @@ canvas = st.components.v2.component(
 
 
 @st.cache_data(max_entries=8)
-def _preview(image):
-    image = image.convert("RGBA")
+def _preview(source_token, _image):
+    # Source tokens include the content and, for sequences, the frame number.
+    image = _image.convert("RGBA")
     image.thumbnail((960, 720))
     return b64encode(encode_image(image)).decode("ascii")
 
 
-def render(image):
+def render(source):
+    image = source.image
     if min(image.size) < 8 or image.width * image.height > MAX_PIXELS:
         st.warning("修補與去背支援最多 400 萬像素，寬與高至少各 8 px。請從「開啟檔案」選擇符合尺寸的影像。")
         return
@@ -34,7 +36,7 @@ def render(image):
         st.subheader("選取區域")
         result = canvas(
             key=f"retouch_canvas_{st.session_state.get('retouch_revision', 0)}",
-            data={"image": _preview(image), "width": image.width, "height": image.height},
+            data={"image": _preview(source.token, image), "width": image.width, "height": image.height},
             on_apply_change=lambda: None,
         )
         if result.apply is not None:
