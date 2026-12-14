@@ -26,8 +26,9 @@ RESULT_KEYS = ("filter_result", "face_result", "dct_result", "idct_result", "scr
 
 
 def clear_results():
-    for key in (*RESULT_KEYS, "lab_result", "lab_curve", "spiht_stream", "spiht_result"):
+    for key in (*RESULT_KEYS, "lab_result", "lab_curve", "spiht_stream", "spiht_result", "retouch_result"):
         st.session_state.pop(key, None)
+    st.session_state.retouch_revision = st.session_state.get("retouch_revision", 0) + 1
 
 
 def read_image(upload):
@@ -325,7 +326,16 @@ def run_darkroom(*, preview=False, compression_lab=False):
     if active == "影像工作台":
         if source:
             metadata = image_metadata(image, source.name, source.size)
-            render_workbench(image, metadata, source.details)
+            tool = st.segmented_control(
+                "工作台工具", ["色彩、濾波與分析", "修補與去背"], default="色彩、濾波與分析",
+                required=True, key="workbench_tool", label_visibility="collapsed",
+            )
+            if tool == "修補與去背":
+                from .tools.retouch import render
+
+                render(image)
+            else:
+                render_workbench(image, metadata, source.details)
         else:
             st.info(f"請在「開啟檔案」中選擇來源。現在的模式為「{mode}」。")
     elif active == frequency_label:

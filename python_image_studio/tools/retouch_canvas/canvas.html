@@ -1,0 +1,25 @@
+<div class="controls">
+  <label>工具
+    <select id="mode">
+      <option value="repair">筆刷修補（Inpainting）</option>
+      <option value="cut">框選去背（GrabCut）</option>
+    </select>
+  </label>
+  <label id="brush">筆刷直徑
+    <select id="size">
+      <option value="8">8 px</option><option value="16" selected>16 px</option>
+      <option value="32">32 px</option><option value="64">64 px</option>
+    </select>
+  </label>
+</div>
+<p id="hint"></p>
+<div class="surface">
+  <img alt="用於修補或去背的來源影像" draggable="false">
+  <canvas tabindex="0" aria-label="影像選取畫布" aria-describedby="hint keyboard"></canvas>
+</div>
+<p id="keyboard">鍵盤可用方向鍵移動游標，空白鍵開始或結束選取。</p>
+<div class="actions">
+  <button type="button" id="undo">復原選取</button>
+  <button type="button" id="clear">清除選取</button>
+  <button type="button" id="apply"></button>
+</div>

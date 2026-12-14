@@ -81,6 +81,9 @@ header[data-testid="stHeader"] { display:none; }
 .st-key-studio_controls [data-testid="stExpander"] summary { min-height:42px; }
 .stApp .st-key-studio_header h1 { padding-bottom:14px; }
 .st-key-studio_canvas iframe { display:block; }
+.st-key-retouch_output [data-testid="stImage"] img {
+  background: repeating-conic-gradient(#2b3038 0% 25%, #171b22 0% 50%) 0 0 / 20px 20px;
+}
 .st-key-studio_footer { border-top:1px solid var(--edge); }
 .st-key-studio_canvas [data-testid="stImage"] {
   padding:22px;
