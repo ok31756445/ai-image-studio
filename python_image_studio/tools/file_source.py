@@ -40,8 +40,7 @@ class Source:
 
 
 def file_menu():
-    with st.popover("檔案", width="stretch"):
-        return st.radio("開啟來源", SOURCE_MODES, key="preview_source_mode")
+    return st.radio("開啟來源", SOURCE_MODES, key="preview_source_mode")
 
 
 def _image_source(upload, read_image, *, details=""):

@@ -12,7 +12,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 from PIL import Image, UnidentifiedImageError
 
 from .core import (
@@ -439,19 +438,19 @@ def _render_compare(
     after_uri = base64.b64encode(encode_image(after)).decode("ascii")
     aspect = before.shape[1] / before.shape[0]
     height = min(560, max(280, round(710 / max(aspect, 0.3))))
-    components.html(
+    st.iframe(
         f"""
         <style>*{{box-sizing:border-box}}body{{margin:0;background:transparent;font-family:system-ui,sans-serif}}
         .c{{position:relative;width:100%;height:{height - 12}px;overflow:hidden;border:1px solid #27323a;border-radius:10px;background:#080b0e;touch-action:none}}
         img{{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;user-select:none}}#a{{clip-path:inset(0 0 0 50%)}}
-        #l{{position:absolute;inset:0 auto 0 50%;width:2px;background:#e8a84a;transform:translateX(-1px);pointer-events:none}}
-        #h{{position:absolute;left:50%;top:50%;width:42px;height:42px;display:grid;place-items:center;transform:translate(-50%,-50%);border-radius:50%;background:#e8a84a;color:#211506;font-weight:900;pointer-events:none}}
-        input{{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}}span{{position:absolute;top:10px;padding:4px 8px;border-radius:999px;background:rgba(11,14,17,.8);color:#edf2f5;font-size:11px;pointer-events:none}}.b{{left:10px}}.a{{right:10px}}</style>
+        #l{{position:absolute;inset:0 auto 0 50%;width:2px;background:#64e1cc;transform:translateX(-1px);pointer-events:none}}
+        #h{{position:absolute;left:50%;top:50%;width:42px;height:42px;display:grid;place-items:center;transform:translate(-50%,-50%);border-radius:50%;background:#64e1cc;color:#211506;font-weight:900;pointer-events:none}}
+        input{{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}}.c:focus-within{{outline:2px solid #64e1cc;outline-offset:-2px}}span{{position:absolute;top:10px;padding:4px 8px;border-radius:999px;background:rgba(11,14,17,.8);color:#edf2f5;font-size:11px;pointer-events:none}}.b{{left:10px}}.a{{right:10px}}</style>
         <div class="c"><img src="data:image/png;base64,{before_uri}" alt="{escape(labels[0])}"><img id="a" src="data:image/png;base64,{after_uri}" alt="{escape(labels[1])}"><span class="b">{escape(labels[0])}</span><span class="a">{escape(labels[1])}</span><div id="l"></div><div id="h">↔</div><input id="s" aria-label="拖曳比較影像" type="range" min="0" max="100" value="50"></div>
         <script>const s=document.getElementById('s'),a=document.getElementById('a'),l=document.getElementById('l'),h=document.getElementById('h');s.addEventListener('input',()=>{{const v=s.value;a.style.clipPath=`inset(0 0 0 ${{v}}%)`;l.style.left=v+'%';h.style.left=v+'%'}})</script>
         """,
         height=height,
-        scrolling=False,
+        alt="拖曳比較影像",
     )
 
 

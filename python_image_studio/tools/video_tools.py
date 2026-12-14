@@ -46,7 +46,7 @@ def _draw_vectors(image, vectors):
 
 def _motion(source):
     if source is None or source.sequence is None or source.sequence.count < 2:
-        st.info("從「檔案 → 開啟影像序列」載入至少兩格，才能估測運動。")
+        st.info("從「開啟檔案 → 開啟影像序列」載入至少兩格，才能估測運動。")
         return
     sequence = source.sequence
     controls, results = st.columns([1, 2.7], gap="large")
@@ -91,7 +91,7 @@ def _motion(source):
 
 def _encode(source, codec, mode):
     if source is None or source.sequence is None:
-        st.info("從「檔案 → 開啟影像序列」載入來源影格後即可編碼。")
+        st.info("從「開啟檔案 → 開啟影像序列」載入來源影格後即可編碼。")
         return
     sequence = source.sequence
     key = f"encoded_{codec}"

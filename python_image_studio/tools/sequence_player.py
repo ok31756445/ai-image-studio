@@ -22,11 +22,11 @@ PLAYER = """
   label { display:inline-flex; align-items:center; gap:6px }
   button, input[type=number] { min-height:44px; background:#202734; color:inherit;
     border:1px solid #3c475a; border-radius:8px; padding:0 12px }
-  button:focus-visible, input:focus-visible { outline:2px solid #f59e0b; outline-offset:2px }
+  button:focus-visible, input:focus-visible { outline:2px solid #64e1cc; outline-offset:2px }
   button:disabled { opacity:.5 }
-  button[id=play] { background:#f59e0b; color:#14110c; font-weight:700; border-color:#f59e0b }
+  button[id=play] { background:#64e1cc; color:#14110c; font-weight:700; border-color:#64e1cc }
   input[type=number] { width:68px }
-  input[type=range] { width:100%; accent-color:#f59e0b; min-height:32px }
+  input[type=range] { width:100%; accent-color:#64e1cc; min-height:32px }
   output { margin-left:auto; font-variant-numeric:tabular-nums }
 </style>
 <img id="frame" alt="影像序列播放畫面">
@@ -100,10 +100,10 @@ def render(source: Source | None):
     with st.container(border=True, key="preview_stage_sequence"):
         st.subheader("VPLY 影像串列")
         if source is None or source.sequence is None:
-            st.info("從「檔案 → 開啟影像序列」載入多張圖片，或載入原始 .y／.yuv 檔。")
+            st.info("從「開啟檔案 → 開啟影像序列」載入多張圖片，或載入原始 .y／.yuv 檔。")
             return
         sequence = source.sequence
-        st.caption(f"總共 {sequence.count:,} 格。側欄第 {sequence.current} 格用於影像工作台、壓縮與打散。")
+        st.caption(f"總共 {sequence.count:,} 格。目前選取的第 {sequence.current} 格用於影像工作台、壓縮與打散。")
         with st.form("sequence_player_range"):
             first_col, length_col = st.columns(2)
             first = first_col.number_input("起始影格", 1, sequence.count, value=1)
@@ -124,4 +124,4 @@ def render(source: Source | None):
             return
         _, start, frames = clip
         show_player(frames, start)
-        st.caption("播放控制只影響這個預覽。要處理某一格，請在側欄選擇該格。")
+        st.caption("播放控制只影響這個預覽。要處理某一格，請在「開啟檔案」中選擇該格。")
