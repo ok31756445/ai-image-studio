@@ -28,7 +28,7 @@ RESULT_KEYS = ("filter_result", "face_result", "dct_result", "idct_result", "scr
 def clear_results():
     for key in (*RESULT_KEYS, "lab_result", "lab_curve", "spiht_stream", "spiht_result", "retouch_result"):
         st.session_state.pop(key, None)
-    st.session_state.retouch_revision = st.session_state.get("retouch_revision", 0) + 1
+    st.session_state.editor_revision = st.session_state.get("editor_revision", 0) + 1
 
 
 def read_image(upload):
@@ -327,11 +327,16 @@ def run_darkroom(*, preview=False, compression_lab=False):
         if source:
             metadata = image_metadata(image, source.name, source.size)
             tool = st.segmented_control(
-                "工作台工具", ["色彩、濾波與分析", "修補與去背"], default="色彩、濾波與分析",
+                "工作台工具", ["色彩、濾波與分析", "修補與去背", "自訂浮水印"], default="色彩、濾波與分析",
+                wrap=True,
                 required=True, key="workbench_tool", label_visibility="collapsed",
             )
             if tool == "修補與去背":
                 from .tools.retouch import render
+
+                render(source)
+            elif tool == "自訂浮水印":
+                from .tools.watermark import render
 
                 render(source)
             else:

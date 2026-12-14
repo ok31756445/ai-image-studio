@@ -35,7 +35,7 @@ def render(source):
     with editor, st.container(border=True):
         st.subheader("選取區域")
         result = canvas(
-            key=f"retouch_canvas_{st.session_state.get('retouch_revision', 0)}",
+            key=f"retouch_canvas_{st.session_state.get('editor_revision', 0)}",
             data={"image": _preview(source.token, image), "width": image.width, "height": image.height},
             on_apply_change=lambda: None,
         )

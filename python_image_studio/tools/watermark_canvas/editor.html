@@ -1,0 +1,29 @@
+<div class="editor">
+  <section class="settings">
+    <h2>浮水印設定</h2>
+    <label for="text">文字內容</label>
+    <input id="text" type="text" maxlength="80" placeholder="輸入姓名、品牌或版權文字" autocomplete="off">
+    <label for="position">位置</label>
+    <select id="position">
+      <option value="bottom-right">右下角</option>
+      <option value="bottom-left">左下角</option>
+      <option value="top-right">右上角</option>
+      <option value="top-left">左上角</option>
+      <option value="center">置中</option>
+    </select>
+    <label for="size">大小 <output id="size-value" for="size"></output></label>
+    <input id="size" type="range" min="2" max="24" value="6">
+    <label for="opacity">不透明度 <output id="opacity-value" for="opacity"></output></label>
+    <input id="opacity" type="range" min="5" max="100" value="65">
+    <label for="color">文字顏色</label>
+    <input id="color" type="color" value="#ffffff">
+  </section>
+  <section class="preview">
+    <h2>浮水印預覽</h2>
+    <div class="surface"><canvas role="img" aria-label="含浮水印的影像預覽"></canvas></div>
+    <div class="footer">
+      <p id="status" role="status">正在載入影像…</p>
+      <button id="download" type="button" disabled>下載浮水印 PNG</button>
+    </div>
+  </section>
+</div>
